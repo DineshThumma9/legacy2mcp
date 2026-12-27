@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import math
 import re
 import threading
 import time
@@ -110,8 +111,13 @@ class OAuth2BearerAuth:
             expires_in = float(raw_expires) if raw_expires is not None else 3600.0
         except (ValueError, TypeError):
             expires_in = 3600.0
-        buffer = min(60.0, expires_in / 2.0)
-        self._expires_at = time.time() + expires_in - buffer
+        if not math.isfinite(expires_in):
+            expires_in = 3600.0
+        if expires_in <= 0:
+            self._expires_at = 0.0
+        else:
+            buffer = min(60.0, expires_in / 2.0)
+            self._expires_at = time.time() + expires_in - buffer
         self._access_token = str(token)
         return self._access_token
 

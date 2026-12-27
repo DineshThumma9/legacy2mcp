@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import threading
 import time
 from unittest.mock import MagicMock, patch
@@ -239,6 +240,84 @@ def test_oauth2_bearer_auth_expires_in_resilience(monkeypatch):
         token = auth.get_token()
         assert token == "tok3"
         assert auth._expires_at > time.time() + 3500
+
+
+@pytest.mark.parametrize("raw_expires", ["NaN", "inf", "-inf"])
+def test_oauth2_bearer_auth_non_finite_expires_in_falls_back_to_default(monkeypatch, raw_expires):
+    monkeypatch.setenv("SOAP_SECRET", "secret-val")
+    auth_config = OAuth2AuthConfig(
+        token_url="https://auth.example.com/token",
+        client_id="client-1",
+        client_secret_env="SOAP_SECRET",
+    )
+
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {"access_token": "tok-1", "expires_in": raw_expires}
+    now = 1_000_000.0
+
+    with patch("requests.post", return_value=resp), patch("legacy2mcp.adapters.soap_adapter.time.time", return_value=now):
+        auth = OAuth2BearerAuth(auth_config)
+        token = auth.get_token()
+
+    assert token == "tok-1"
+    assert math.isfinite(auth._expires_at)
+    assert auth._expires_at == now + 3600.0 - 60.0
+
+
+@pytest.mark.parametrize("raw_expires", [0, -30])
+def test_oauth2_bearer_auth_non_positive_expires_in_is_not_cached(monkeypatch, raw_expires):
+    monkeypatch.setenv("SOAP_SECRET", "secret-val")
+    auth_config = OAuth2AuthConfig(
+        token_url="https://auth.example.com/token",
+        client_id="client-1",
+        client_secret_env="SOAP_SECRET",
+    )
+
+    resp1 = MagicMock()
+    resp1.status_code = 200
+    resp1.json.return_value = {"access_token": "tok-1", "expires_in": raw_expires}
+    resp2 = MagicMock()
+    resp2.status_code = 200
+    resp2.json.return_value = {"access_token": "tok-2", "expires_in": 120}
+
+    with patch("requests.post", side_effect=[resp1, resp2]) as mock_post:
+        auth = OAuth2BearerAuth(auth_config)
+        assert auth.get_token() == "tok-1"
+        assert auth._expires_at == 0.0
+        assert auth.get_token() == "tok-2"
+        assert mock_post.call_count == 2
+
+
+def test_oauth2_bearer_auth_refreshes_after_nan_expires_in(monkeypatch):
+    monkeypatch.setenv("SOAP_SECRET", "secret-val")
+    auth_config = OAuth2AuthConfig(
+        token_url="https://auth.example.com/token",
+        client_id="client-1",
+        client_secret_env="SOAP_SECRET",
+    )
+
+    resp1 = MagicMock()
+    resp1.status_code = 200
+    resp1.json.return_value = {"access_token": "tok-1", "expires_in": "NaN"}
+    resp2 = MagicMock()
+    resp2.status_code = 200
+    resp2.json.return_value = {"access_token": "tok-2", "expires_in": 120}
+
+    clock = 1_000_000.0
+    with patch("requests.post", side_effect=[resp1, resp2]) as mock_post, patch(
+        "legacy2mcp.adapters.soap_adapter.time.time", side_effect=lambda: clock
+    ):
+        auth = OAuth2BearerAuth(auth_config)
+        assert auth.get_token() == "tok-1"
+
+        clock += 3539.0
+        assert auth.get_token() == "tok-1"
+        assert mock_post.call_count == 1
+
+        clock += 1.0
+        assert auth.get_token() == "tok-2"
+        assert mock_post.call_count == 2
 
 
 def test_oauth2_bearer_auth_error_message_truncation(monkeypatch):
