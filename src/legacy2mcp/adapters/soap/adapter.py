@@ -651,7 +651,7 @@ class SoapAdapter(BaseAdapter):
             # and silently folding case could expose the wrong one.
             if operation_name not in (include or []):
                 return "not_in_allowlist"
-        elif include and operation_name not in include:
+        elif include is not None and operation_name not in include:
             return "not_in_include_operations"
         if _looks_like_write(operation_name) and not self.settings.allow_write_operations:
             return "write_looking"

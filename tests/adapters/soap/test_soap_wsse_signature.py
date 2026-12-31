@@ -750,7 +750,7 @@ async def test_wsse_invocation_uses_the_discovered_service_and_port(monkeypatch)
     assert await adapter.invoke("secure_GetRecord", {"value": 7}) == {"value": 7}
 
 
-def test_empty_include_operations_keeps_existing_expose_all_behavior(monkeypatch):
+def test_empty_include_operations_exposes_no_operations(monkeypatch):
     endpoint = "https://service.example.test/calculator"
 
     class WsdlOnlyTransport(ZeepTransport):
@@ -762,12 +762,7 @@ def test_empty_include_operations_keeps_existing_expose_all_behavior(monkeypatch
         {"wsdl_url": f"{endpoint}?wsdl", "include_operations": []}
     )
 
-    assert {tool.name for tool in SoapAdapter("calc", settings).discover_tools()} == {
-        "calc_Add",
-        "calc_Subtract",
-        "calc_Multiply",
-        "calc_Divide",
-    }
+    assert SoapAdapter("calc", settings).discover_tools() == []
 
 
 @pytest.mark.asyncio
